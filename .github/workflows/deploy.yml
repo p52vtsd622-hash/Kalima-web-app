@@ -1,0 +1,65 @@
+name: Build and publish Kalima Web
+# Unpacks kalima-web-app.zip, builds the React web app and publishes it to GitHub Pages at /Kalima-web-app/.
+# The live web app. Old saved words are copied once on first open; the old data stays in the browser.
+on:
+  push:
+    branches: [main]
+    paths: [kalima-web-app.zip, .github/workflows/deploy.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the files
+        uses: actions/checkout@v4
+      - name: Unpack the project
+        run: |
+          if [ ! -f kalima-web-app.zip ]; then echo '::error::Upload kalima-web-app.zip to the repository first.'; exit 1; fi
+          mkdir -p project
+          unzip -q kalima-web-app.zip -d project
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        working-directory: project
+        run: npm install --no-audit --no-fund
+      - name: Check the glass kit is unchanged
+        working-directory: project
+        run: node scripts/verify-kit.mjs
+      - name: Build
+        working-directory: project
+        env:
+          KALIMA_TARGET: main
+        run: npm run build
+      - name: Check the build
+        working-directory: project
+        run: |
+          set -euo pipefail
+          for f in index.html quran-data.json nahj-data.json ui-translations.json fonts/amiri_regular.ttf; do
+            if [ ! -f "dist/$f" ]; then echo "::error::$f is missing from the build."; exit 1; fi
+          done
+          cp dist/index.html dist/404.html
+      - name: Prepare GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: project/dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish
+        id: deployment
+        uses: actions/deploy-pages@v4
